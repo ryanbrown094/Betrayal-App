@@ -271,6 +271,7 @@ struct TVTrial: View, TVType {
             else if let s = t.sanctPublic { sub(v.name(s) + " takes Sanctuary.") }
             else if t.prize && w != nil { sub("Did they take Sanctuary? Only they know.") }
             if !["tempt", "likely"].contains(t.key) && !t.scores.isEmpty { TVScores(v: v, t: t, u: u) }
+            if let g = t.ghostBest { count("best Ghost: " + Words.andList(g.ids.map { v.name($0) }) + ", " + Words.plural(g.pts, "point")) }
         } else if let x = t.item {
             eyebrow(t.title + " · \(x.stage == "reveal" ? t.i : t.i + 1)")
             if x.stage == "reveal" { TVReveal(v: v, x: x, u: u) } else { TVItem(v: v, x: x, u: u) }

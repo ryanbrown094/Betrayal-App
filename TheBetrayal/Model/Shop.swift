@@ -192,3 +192,51 @@ enum SavedCodes {
     }
     private static func save(_ list: [Code]) { if let d = try? JSONEncoder().encode(list) { UserDefaults.standard.set(d, forKey: key) } }
 }
+
+// The App Store's newest version of the app, checked before a game starts (on the start screen and in a Table's lobby):
+// a phone that's behind is asked to update, so its game matches everyone else's (UpdateCard). Each phone checks for
+// itself, at most every few hours; offline, or if the App Store doesn't answer, nothing is shown.
+@MainActor @Observable
+final class Updates {
+    static let shared = Updates()
+    static let store = URL(string: "https://apps.apple.com/app/id6827224159")!
+    private static let lookup = URL(string: "https://itunes.apple.com/lookup?bundleId=uk.co.thebetrayal.app&country=gb")!
+    private static let versionKey = "bt-store-version", atKey = "bt-store-version-at"
+
+    private(set) var behind = false // the App Store has a newer version than this one
+    var later = false               // "Not now": not asked again until the app is next opened
+    @ObservationIgnored private var checking = false
+
+    // this app's own version (1.6)
+    static var mine: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
+
+    func check() {
+        let d = UserDefaults.standard
+        if let v = d.string(forKey: Updates.versionKey), Date().timeIntervalSince1970 - d.double(forKey: Updates.atKey) < 4 * 3600 {
+            let b = Updates.newer(v, than: Updates.mine)
+            if b != behind { behind = b }
+            return
+        }
+        guard !checking else { return }
+        checking = true
+        Task {
+            defer { checking = false }
+            guard let r = try? await Server.session.data(from: Updates.lookup), (r.1 as? HTTPURLResponse)?.statusCode == 200,
+                  let j = try? JSON(data: r.0), let v = j["results"][0]["version"].string else { return }
+            UserDefaults.standard.set(v, forKey: Updates.versionKey)
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Updates.atKey)
+            let b = Updates.newer(v, than: Updates.mine)
+            if b != behind { behind = b }
+        }
+    }
+
+    // 1.10 is newer than 1.9, and 1.6.1 than 1.6
+    nonisolated static func newer(_ a: String, than b: String) -> Bool {
+        let x = a.split(separator: ".").map { Int($0) ?? 0 }, y = b.split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(x.count, y.count) {
+            let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0
+            if p != q { return p > q }
+        }
+        return false
+    }
+}

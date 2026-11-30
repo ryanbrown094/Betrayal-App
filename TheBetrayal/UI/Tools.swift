@@ -39,6 +39,7 @@ struct ToolsView: View {
             ForEach(session.rejoin) { r in RejoinCard(r: r) }
             H2("Host tools")
             Sub("Use these if something goes wrong. None of them shows you anyone’s role, except the very last one.")
+            if let c = session.closing, !v.practice { Small(c).padding(.bottom, 8) }
             let list = tools
             if list.isEmpty { Small("There’s nothing to fix right now.") }
             ForEach(list) { tool in

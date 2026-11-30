@@ -41,6 +41,7 @@ struct LobbyView: View {
         let n = v.players.count
         let o = v.opts
         VStack(alignment: .leading, spacing: 0) {
+            UpdateCard()
             H2("You’re in")
             // the code, its QR code and Share on every phone, so anyone can bring in a late guest
             if v.practice { Sub("Just you and the bots tonight.") } else { CodeCard(room: session.room) }
@@ -83,6 +84,7 @@ struct LobbyView: View {
                         session.confirm("Start the game? Nobody else can join after this.", yes: "Start") { session.act("start") }
                     }
                     .btn(.fill, .big).disabled(n < 8)
+                    if let c = session.closing, !v.practice { Small(c, center: true).padding(.top, 10) }
                     if !v.practice {
                         Small(Text("A TV is optional. To use one, AirPlay this phone to it. The TV shows the game for everyone, never your own screen. You can also use an iPad as the TV: tap ") + b("Set up a TV", size: 15) + Text(" on the start screen."), center: true).padding(.top, 12)
                     }
@@ -90,7 +92,7 @@ struct LobbyView: View {
             }
             if !v.practice { ReportLink() }
         }
-        .onAppear(perform: load)
+        .onAppear { load(); Updates.shared.check() }
         .sheet(isPresented: $passing) { UsePassSheet(use: session.upgrade) }
         .onChange(of: focus) { was, _ in if was == "prize" { sendPrize() } else if was == "tier1" || was == "tier2" { sendTiers() } }
     }
@@ -351,6 +353,7 @@ struct RevealView: View {
     let me: Me
     @Environment(Session.self) private var session
     @State private var words = ""
+    @State private var saying = false
     var body: some View {
         if let r = v.reveal {
             VStack(alignment: .leading, spacing: 0) {
@@ -365,7 +368,7 @@ struct RevealView: View {
                 }
                 if let w = r.words { LastWords(name: r.name, words: w) }
                 if me.id == r.id {
-                    Banner(.ghost, icon: "ghost", "You’ve been voted out, so you’re a Ghost now. Please stay at the table. You can still watch and say who you think should go.")
+                    Banner(.ghost, icon: "ghost", "You’ve been voted out, so you’re a Ghost now. Please stay at the table. You can still watch, say who you think should go, and play most Trials for the Ghosts’ own score.")
                     if me.words == "" {
                         Card {
                             Label2("Your last words for the table, if you want to say something")
@@ -382,8 +385,12 @@ struct RevealView: View {
     private func say() {
         let t = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return session.say("Type something first.", error: true) }
-        words = ""
-        session.act("words", t)
+        guard !saying else { return }
+        saying = true
+        Task {
+            if await session.post(["a": "words", "v": t]), words.trimmingCharacters(in: .whitespacesAndNewlines) == t { words = "" }
+            saying = false
+        }
     }
 }
 
@@ -730,6 +737,7 @@ struct ForswornChat: View {
     let me: Me
     @Environment(Session.self) private var session
     @State private var typed = ""
+    @State private var sending = false
     var body: some View {
         let c = me.chat ?? []
         VStack(alignment: .leading, spacing: 0) {
@@ -757,11 +765,15 @@ struct ForswornChat: View {
             .padding(.top, 10)
         }
     }
+    // the message stays in its field until it has gone (it waits for a whisper still on its way)
     private func send() {
         let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        typed = ""
-        session.act("chat", t)
+        guard !t.isEmpty, !sending else { return }
+        sending = true
+        Task {
+            if await session.post(["a": "chat", "v": t]), typed.trimmingCharacters(in: .whitespacesAndNewlines) == t { typed = "" }
+            sending = false
+        }
     }
 }
 

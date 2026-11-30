@@ -59,12 +59,14 @@ struct TrialView: View {
                 if ["open", "study", "prep"].contains(it.stage) { Clock(end: it.end) }
             }
             if it.isOpenish, let end = it.end, let from = it.from { TimeBar(from: from, end: end).padding(.top, 8).padding(.bottom, 14) }
+            // a Ghost answers most Trials for the Ghosts' own score (the server's ghostPlay), which nothing else reads
+            if it.ghostPlay && it.stage != "reveal" { Banner(.ghost, icon: "ghost", "You’re playing for the Ghosts’ score. It doesn’t change the Purse.") }
             if !me.alive && it.k == "survive" && t.key == "statue" && it.stage == "open" {
                 Question("You’re a Ghost, so haunt them.")
                 Sub("Try to make the statues move or laugh. You can do anything except touch them. Still standing: " + Words.andList(v.alive.filter { !it.out.contains($0.id) }.map(\.name)) + ".")
             } else if it.stage == "reveal" {
                 ItemReveal(v: v, me: me, t: t, x: it)
-            } else if !me.alive && !(it.k == "survive" && t.key == "statue") {
+            } else if !me.alive && !it.ghostPlay && !(it.k == "survive" && t.key == "statue") {
                 GhostItem(v: v, x: it)
             } else {
                 ItemPlay(v: v, me: me, t: t, x: it).id("\(t.key)\(t.i)")
@@ -92,6 +94,7 @@ struct AnswerForm: View {
     var initial = ""
     @Environment(Session.self) private var session
     @State private var text = ""
+    @State private var sending = false
     @FocusState private var focused: Bool
     var body: some View {
         VStack(spacing: 10) {
@@ -114,8 +117,13 @@ struct AnswerForm: View {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let v = number ? typed.replacingOccurrences(of: ",", with: ".") : typed // 12,5 is 12.5 (the server reads only a point)
         guard !v.isEmpty else { return session.say("Type an answer first.", error: true) }
-        if !multiline { text = "" }
-        session.act("ans", v)
+        guard !sending else { return }
+        // the answer stays in its field until it has gone
+        sending = true
+        Task {
+            if await session.post(["a": "ans", "v": v]), !multiline, text.trimmingCharacters(in: .whitespacesAndNewlines) == typed { text = "" }
+            sending = false
+        }
     }
 }
 
@@ -305,6 +313,10 @@ struct ItemReveal: View {
             else if ["text", "number", "hilo", "cell", "word", "recall"].contains(x.k) {
                 YouLine(text: x.mine != nil ? "Not this time." + ((x.mine ?? "").isEmpty ? "" : " You said “" + String((x.mine ?? "").prefix(40)) + "”.") : "You didn’t answer in time.", tone: .plain)
             }
+        } else if x.ghostPlay { // a Ghost's own points, for the Ghosts' score
+            if x.gpts > 0 { YouLine(text: "+\(x.gpts) to your Ghost score", tone: .good) }
+            else if x.gpts < 0 { YouLine(text: "\(x.gpts) to your Ghost score", tone: .bad) }
+            else if let m = x.mine, !m.isEmpty { YouLine(text: "Not this time. You said “" + String(m.prefix(40)) + "”.", tone: .plain) }
         }
     }
 
@@ -477,6 +489,15 @@ struct TrialDone: View {
         return t.winners.first.map { v.name($0) + " wins" } ?? "No winner"
     }
 
+    // the Ghosts' own result (the best Ghost in this Trial), and a Ghost's score so far
+    static func ghosts(_ v: Snapshot, _ me: Me, _ t: Trial) -> String? {
+        let mine: String = me.ghostPts.map { "Your Ghost score so far is \($0)." } ?? ""
+        guard let g = t.ghostBest else { return me.ghostPts.map { $0 != 0 } == true ? mine : nil }
+        let names: String = Words.andList(g.ids.map { v.name($0) })
+        let best: String = (g.ids.count > 1 ? "The best Ghosts this time were " : "The best Ghost this time was ") + names
+        return best + ", with " + Words.plural(g.pts, "point") + "." + (mine.isEmpty ? "" : " " + mine)
+    }
+
     var body: some View {
         let w = t.winners.first
         let sc = t.scores.sorted { $0.value > $1.value || ($0.value == $1.value && $0.key < $1.key) }.prefix(8)
@@ -502,6 +523,7 @@ struct TrialDone: View {
                     ForEach(Array(sc), id: \.key) { e in ScoreRow(player: v.player(e.key), highlight: e.key == me.id) { points("\(e.value)") } }
                 }
             }
+            if let g = TrialDone.ghosts(v, me, t) { Banner(.ghost, icon: "ghost", g) }
             DirCard { Button("Back to the table") { session.act("cont") }.btn(.fill) }
             WaitHost(v: v)
         }

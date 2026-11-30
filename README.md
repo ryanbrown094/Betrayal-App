@@ -98,8 +98,19 @@ up in App Store Connect (the server repo's HANDOVER §6.2a).
   (`TableSidebar`) sits beside the screen, holding what the top bar holds on a phone (back, the player, the Table and
   Purse, Your role, the host's Pause and Tools) and who's still in, this player's holdings and the host's moves.
   `Model/Session.swift` does what the page's `poll`, `send`, `doJoin` and `doCreate` do: it polls
-  `GET /api/g/CODE/m` about once a second (faster during Snap, slower in the background), sends taps to `m/act`, and
-  keeps the phone's token under the page's own storage name (`bt-m-CODE`).
+  `GET /api/g/CODE/m` about once a second (faster during Snap, slower in the background, and every 5 then 15 seconds
+  after two quiet minutes with nothing owed and no clock running, back at once on a change or a tap), with the screen's
+  fingerprint (`&t=`, the reply's `tag`) so an unchanged screen costs a few bytes; sends taps to `m/act` (something typed
+  waits for a tap still on its way, and stays in its field until it has gone); and keeps the phone's token under the
+  page's own storage name (`bt-m-CODE`). A host on a new phone with the Table's pass (**Carry on** on the start screen)
+  takes back their seat through `m/create` once the old phone has been quiet 20 seconds. The host sees when the Table
+  closes (`room.expires`: 48 hours after the start) in the lobby and Tools, with a warning under six hours; **Back to the
+  game** lasts until then.
+- **The update prompt** (`Updates` in `Model/Shop.swift`, `UpdateCard` in `UI/ShopView.swift`): on the start screen and
+  in a Table's lobby, each phone asks the App Store for its newest version
+  (`itunes.apple.com/lookup?bundleId=uk.co.thebetrayal.app`, kept four hours, nothing shown offline) and, if this one
+  is older than it, asks the player to update so their game matches everyone else's, with **Update** (the App Store
+  page) and **Not now**.
 - **The TV** (`UI/TVView.swift`): the TV page's every screen, sized to the screen as the page sizes it in `vh` and `vw`.
   Its QR code is `thebetrayal://join/CODE`: an iPhone's Camera opens the app at that Table. Guests need the app (there's
   no Android version); the app's scanner also reads the website TV's codes.
@@ -119,7 +130,8 @@ up in App Store Connect (the server repo's HANDOVER §6.2a).
 - **What the website can't do on an iPhone, the app does:** it taps the phone when something needs its player, taps
   the host's when a step only they can move on comes up by itself and again a minute later (`hostWait` in
   `Model/Logic.swift`), and hard ten seconds before a clock closes on an unanswered question (the page's `navigator.vibrate`, which iPhones
-  ignore); it keeps the screen awake at a Table.
+  ignore); it keeps the screen awake at a Table while its player owes an answer, a clock is running on their screen,
+  something changed in the last two minutes, or it's giving a TV its picture (a TV screen always).
 - **The model** (`Model/`) reads the server's views leniently: a field that's missing, or of another type, reads as
   nothing rather than failing the screen, so the server can add fields without breaking the app.
 

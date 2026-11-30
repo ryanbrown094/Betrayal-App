@@ -17,11 +17,11 @@ struct TableView: View {
         // bar's own (TopBar), and on the TV, nothing over the picture
         .toolbar(session.screen == .play || session.isTV ? .hidden : .visible, for: .navigationBar)
         .statusBarHidden(session.isTV)
-        .onAppear { session.start(); Feedback.keepAwake(true); AppModel.shared.opened(session) }
+        .onAppear { session.start(); Feedback.keepAwake(session.isTV); AppModel.shared.opened(session) } // (a player's: Session.heartbeat)
         .onDisappear { session.stop(); Feedback.keepAwake(false); AppModel.shared.closed(session) }
         .onChange(of: scenePhase) { _, p in
             session.background = p != .active
-            if p == .active { Task { await session.poll() } }
+            if p == .active { session.stir(); Task { await session.poll() } }
             if !session.demo { Trail.shared.log(session.room, "vis", p == .active ? "foreground" : p == .background ? "background" : "inactive"); if p == .background { Trail.shared.flush(session.room) } }
         }
         .sheet(isPresented: $session.reporting) { ReportSheet(send: session.report) }
@@ -212,7 +212,10 @@ struct CreateCard: View {
         Column {
             Brand(mark: session.practice ? "practice" : test ? "test game" : nil)
             Card {
-                if session.practice {
+                if session.returning {
+                    H2("Welcome back")
+                    Sub("Table \(session.room) is your game, so this phone can carry on as its host. If the game is still open on your old phone, close it there first. This phone takes over once the old one has been quiet for half a minute.")
+                } else if session.practice {
                     H2("A practice game")
                     Sub("Table \(session.room). It’s just you and some bots. The bots take the Oath, play the Trials, vote and make every other choice themselves, so you can play a whole game on your own. Trials that need people in the same room are left out.")
                 } else if test {
@@ -222,8 +225,10 @@ struct CreateCard: View {
                     H2("You’re the host")
                     Sub("Table \(session.room). You play too, with a secret role of your own. Your phone also starts each part of the evening when everyone is ready, and it can call a short break. The rest runs itself, and you never see anyone else’s role.")
                 }
-                Label2("Your name")
-                Field(placeholder: "", text: $name, max: 14, submit: go)
+                if !session.returning {
+                    Label2("Your name")
+                    Field(placeholder: "", text: $name, max: 14, submit: go)
+                }
                 if test {
                     Spacer().frame(height: 10)
                     Label2("Players, you included")
@@ -234,12 +239,13 @@ struct CreateCard: View {
                         .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.edge, lineWidth: 1))
                 }
                 Spacer().frame(height: 12)
-                Button(session.practice ? "Start the practice game" : test ? "Start the test game" : "Open the Table", action: go).btn(.fill, .big)
+                Button(session.returning ? "Carry on as host" : session.practice ? "Start the practice game" : test ? "Start the test game" : "Open the Table", action: go).btn(.fill, .big)
                 Msg()
             }
         }
     }
     private func go() {
+        if session.returning { Task { await session.comeBack() }; return }
         UserDefaults.standard.set(name.trimmingCharacters(in: .whitespaces), forKey: "bt-name")
         Task { await session.create(name: name, bots: test ? bots : nil) }
     }
@@ -357,8 +363,9 @@ struct PlayView: View {
         ForEach(session.rejoin) { r in RejoinCard(r: r) }
         if session.hostGone { TakeOverCard(v: v) }
         if me.director && ["lobby", "oath", "roles", "day"].contains(v.phase) { AwayCard(v: v) }
+        if me.director && v.phase != "end", let soon = session.closingSoon { Banner(.plain, soon) }
         if !me.alive && !["lobby", "oath", "roles", "end", "dawn", "reveal"].contains(v.phase) && v.trial?.key != "statue" {
-            Banner(.ghost, icon: "ghost", "You’re a Ghost, so you’re out of the game. You can still watch and cheer. At the Reckoning you can say who you think should go, but it doesn’t count as a vote, and Ghosts don’t play the Trials.")
+            Banner(.ghost, icon: "ghost", "You’re a Ghost, so you’re out of the game. You can still watch and cheer. At the Reckoning you can say who you think should go, but it doesn’t count as a vote. You can play most Trials for the Ghosts’ own score.")
         }
         if !wide { Holdings(v: v, me: me) }
         if let t = session.toast { Banner(.plain, t.text) }
