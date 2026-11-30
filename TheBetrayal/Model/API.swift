@@ -41,6 +41,8 @@ enum API {
         req.httpMethod = body == nil ? "GET" : "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token { req.setValue(token, forHTTPHeaderField: "X-Tok") }
+        // the app's version, so the server knows which of its screens this phone has (a new step waits for a version that shows it)
+        if let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String { req.setValue(v, forHTTPHeaderField: "X-App-Version") }
         if let body { req.httpBody = JSON.encode(body) }
         let result: (Data, URLResponse)
         do { result = try await Server.session.data(for: req) } catch { throw Offline() }
