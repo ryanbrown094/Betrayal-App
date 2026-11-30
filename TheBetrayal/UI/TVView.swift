@@ -396,6 +396,7 @@ struct TVEnd: View, TVType {
                 .overlay(RoundedRectangle(cornerRadius: u.vh * 1.6).strokeBorder(Theme.brass2.opacity(0.3), lineWidth: 1).padding(u.vh * 0.7))
                 .padding(.top, u.vh * 3)
                 if !r.peeked.isEmpty { count("the host opened the roles in round " + r.peeked.map(String.init).joined(separator: ", ")).padding(.top, u.vh * 2) }
+                sub("How was it? Rate the game on your phone, 1 to 5.").padding(.top, u.vh * 2) // (as the web's TV asks)
             }
             .multilineTextAlignment(.leading)
             .frame(width: inner / 2.1, alignment: .leading)

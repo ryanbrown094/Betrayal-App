@@ -754,6 +754,7 @@ struct EndView: View {
                 .overlay(alignment: .bottom) { DoubleRule() }
                 .padding(.bottom, 14)
                 if me.won { Banner(.sanct, icon: "crown", "You won.") }
+                RateCard(me: me) // straight under the result, as on the web: nobody rated a game while it sat at the bottom
                 if !r.peeked.isEmpty { Small("The host looked at everyone’s role in " + (r.peeked.count > 1 ? "rounds " : "round ") + r.peeked.map { "\($0)" }.joined(separator: ", ") + ", using a tool meant for when something goes wrong.") }
                 H2("Who was who", sec: true)
                 VStack(spacing: 0) {
@@ -788,7 +789,6 @@ struct EndView: View {
                         }
                     }
                 }
-                RateCard(me: me)
                 DirCard { Button("Play again with the same people") { session.confirm("Start a new game with the same players?", yes: "Play again") { session.act("again") } }.btn(.dark) }
                 ReportLink()
             }
