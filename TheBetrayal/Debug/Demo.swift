@@ -95,6 +95,7 @@ enum Demo {
         let rejoin = f["rejoin"].array.map { Rejoin(id: $0["id"].string ?? "", name: $0["name"].string ?? "?") }
         s.show(v, rejoin: rejoin, away: f["away"].strings, peek: peek, tools: f["tools"].bool ?? false, rolePeek: f["peek"].bool ?? false)
         s.myRole = f["myRole"].int ?? 0
+        if f["offerOpen"].bool == true { s.offerOpen = "o\(v.round)" } // recruiting: the offer opened, past its veil
         return s
     }
 }

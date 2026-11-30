@@ -159,7 +159,8 @@ struct TVBody: View, TVType {
                     h1(d.victims.isEmpty ? "Nobody was poisoned" : Words.andList(d.victims.map(Words.nb)) + (d.victims.count > 1 ? " were" : " was") + " poisoned")
                     if let last = d.lastEnd {
                         HStack(alignment: .firstTextBaseline, spacing: u.vw * 0.6) { Text("Last words").font(Theme.ui(u.vh * 3, fixed: true)).foregroundStyle(Theme.tallow2); clock(last) }
-                    } else if d.saved > 0 { sub("Sanctuary held.") }
+                    } else if d.unsure { sub("Nobody was poisoned last night.") }
+                    else if d.saved > 0 { sub("Sanctuary held.") }
                     if d.victims.contains(where: { n in d.likely.contains { $0.name == n } }) { Epitaphs(d: d, tv: true, vh: u.vh) }
                     else { TVPeople(v: v, list: v.players, u: u) }
                 } else { h1("Heads up"); sub("Who made it through the night?") }

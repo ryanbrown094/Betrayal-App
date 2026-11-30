@@ -32,6 +32,7 @@ const toItems = () => { a(dir, { a: "cont" }); t(); }; // the host starts the Tr
 snap("lobby-host", dir);
 snap("lobby-guest", ryan);
 side(() => { a(dir, { a: "opts", opts: { shield: "public", twists: false, prize: "A bottle of wine", prizes: [{ at: 0.5, what: "Two bottles" }, { at: 1, what: "Dinner out" }] } }); snap("lobby-host-set", dir); });
+side(() => { a(dir, { a: "opts", opts: { talk: "long" } }); snap("lobby-host-talk", dir); }); // the talking time
 // the host told whose phone has been quiet a minute (the server's away, which comes with the reply, not the view)
 snap("lobby-host-away", dir, { away: [nadia] });
 
@@ -136,6 +137,29 @@ a(dir, { a: "cont" });
 snap("night-loyal", ryan);
 snap("night-forsworn", tom);
 snap("night-ghost", oliver);
+// recruiting: this night as a Whisper (the server makes one when the Forsworn fall behind; here the Forsworn never
+// do), as the Forsworn choose, then on the chosen phone behind its veil and opened, and the dawn after it
+side(() => {
+  Object.assign(s.night, { mode: "convert", target: null, answer: null });
+  snap("night-recruit", tom);
+  a(tom, { a: "pick", v: ryan }); a(priya, { a: "pick", v: ryan }); t(100);
+  snap("night-recruit-sent", tom); snap("night-offer", ryan); snap("night-offer-open", ryan, { offerOpen: true });
+  a(ryan, { a: "offer", v: "accept" }); snap("night-offer-accepted", ryan, { offerOpen: true }); snap("night-recruit-answer", priya);
+  for (const id of alive()) if (P(id).role !== "f" && id !== ryan) a(id, { a: "sleep" });
+  t(100); if (s.phase !== "dawn") throw new Error("the Whisper's night didn't end");
+  a(dir, { a: "cont" });
+  if (P(ryan).role !== "f") throw new Error("the Whisper wasn't taken");
+  snap("dawn-unsure", sophie); snap("role-joined", ryan, { myRole: 2 }); snap("role-recruiter", tom, { myRole: 2 });
+});
+// and as the Last Offer, to a player holding Sanctuary, who refuses
+side(() => {
+  Object.assign(s.night, { mode: "bargain", target: null, answer: null });
+  P(sophie).shield = { round: s.round, secret: true };
+  snap("night-lastoffer", tom);
+  a(tom, { a: "pick", v: sophie }); a(priya, { a: "pick", v: sophie }); t(100);
+  snap("night-lastoffer-open", sophie, { offerOpen: true });
+  a(sophie, { a: "offer", v: "refuse" }); snap("night-lastoffer-refused", tom);
+});
 a(tom, { a: "pick", v: jess }); a(tom, { a: "whisper", v: 0 }); a(priya, { a: "whisper", v: 3 });
 snap("night-forsworn-picked", priya);
 side(() => { a(priya, { a: "pick", v: sophie }); snap("night-forsworn-split", priya); }); // they don't agree yet
@@ -176,6 +200,8 @@ snap("honour-forsworn", tom); snap("honour-loyal", ryan);
 a(tom, { a: "honour", v: "betray" }); snap("honour-sent", tom);
 a(priya, { a: "honour", v: "honour" }); t(100);
 snap("end-host", dir); snap("end-winner", tom); snap("end-loser", ryan);
+// who was who, with a recruit (as if Tom had joined the Forsworn on the second night)
+side(() => { P(tom).turned = 2; snap("end-joined", ryan); });
 // the end's rating: a server from before it refuses the tap, and the recording leaves the moment out (so CI's check of
 // the recording against such a server warns rather than fails)
 if (!(act(s, ryan, { a: "rate", v: 4 }, now, ctx) || {}).error) snap("end-rated", ryan);

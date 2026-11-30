@@ -106,6 +106,17 @@ up in App Store Connect (the server repo's HANDOVER §6.2a).
   takes back their seat through `m/create` once the old phone has been quiet 20 seconds. The host sees when the Table
   closes (`room.expires`: 48 hours after the start) in the lobby and Tools, with a warning under six hours; **Back to the
   game** lasts until then.
+- **Recruiting** (the server repo's HANDOVER §5.2: the Whisper and the Last Offer, a twist): the server leaves it out of
+  an app's Table unless the app asks, and this one does (`recruit: true` in `m/create`, `Model/Session.swift`). On a
+  recruiting night only the Forsworn's phones say so (`me.recruit`: they choose one of the Loyal, and see the answer).
+  The chosen player's phone shows the usual night, with a still veil under the names ("Hold your phone close") that opens
+  on the offer (`me.offer`, `OfferCard` in `UI/PhonePhases.swift`): Accept or Refuse, once, with the clock, and the
+  answer after. It buzzes once when the offer arrives. A recruit's role turns Forsworn at the night's end, and every
+  screen follows the view's role. Your role lists the Forsworn's offers (`me.offers`) and who joined when (`me.joined`,
+  allies' `joined`); a dawn with nobody poisoned says only that (`dawn.unsure`); the end's who-was-who says who
+  "joined the Forsworn on night N".
+- **The talking time:** in the lobby the host chooses Short, Normal or Long talk before each vote (`opts.talk`). How to
+  play (`UI/Pages.swift`) explains both, as the website's rules do.
 - **The update prompt** (`Updates` in `Model/Shop.swift`, `UpdateCard` in `UI/ShopView.swift`): on the start screen and
   in a Table's lobby, each phone asks the App Store for its newest version
   (`itunes.apple.com/lookup?bundleId=uk.co.thebetrayal.app`, kept four hours, nothing shown offline) and, if this one

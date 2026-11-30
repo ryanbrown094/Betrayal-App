@@ -69,9 +69,16 @@ struct LobbyView: View {
                         Label2("At a full Purse")
                         Field(placeholder: "e.g. dinner out", text: $tier2, max: 80, submit: sendTiers).focused($focus, equals: "tier2")
                     }
+                    Label2("Talking time").padding(.top, 12)
+                    HStack(spacing: 10) {
+                        ForEach(["short", "normal", "long"], id: \.self) { k in
+                            Button(["short": "Short", "long": "Long"][k] ?? "Normal") { session.send(["a": "opts", "opts": ["talk": k]]) }.btn((o?.talk ?? "normal") == k ? .on : .dark, .sm)
+                        }
+                    }
+                    Small("Before each vote, the table talks about who to vote out for " + LobbyView.talk(o?.talk ?? "normal") + ".").padding(.top, 6)
                     Label2("Twists").padding(.top, 12)
                     two("twists", (true, "On"), (false, "Off"), on: o?.twists)
-                    Small(o?.twists == true ? "Twists are special prizes and choices that each happen once in the game: the Casting Vote, the Temptation, the Crown, and the Confessor in the final. Each one is explained when it comes up." : "With twists off, the game is simpler, which is good for a first game.").padding(.top, 6)
+                    Small(o?.twists == true ? "Twists are special prizes and choices that each happen once in the game: the Casting Vote, the Temptation, the Crown, and the Confessor in the final. " + (o?.recruit == true ? "If the Forsworn are losing badly, they may also get the Whisper, a secret offer to one of the Loyal to change sides. " : "") + "Each one is explained when it comes up." : "With twists off, the game is simpler, which is good for a first game.").padding(.top, 6)
                     // a practice game can't be made ad-free: a pass is for a real night
                     if !v.locked.isEmpty && !v.practice {
                         Label2("Trials").padding(.top, 12)
@@ -97,6 +104,10 @@ struct LobbyView: View {
         .onChange(of: focus) { was, _ in if was == "prize" { sendPrize() } else if was == "tier1" || was == "tier2" { sendTiers() } }
     }
 
+    // the talk before each vote (TALKS in modern.js): seconds a player, and the most it lasts
+    static func talk(_ k: String) -> String {
+        k == "short" ? "20 seconds a player, and three minutes at most" : k == "long" ? "45 seconds a player, and six minutes at most" : "30 seconds a player, and four minutes at most"
+    }
     private func load() {
         guard !loaded, let o = v.opts else { return }
         loaded = true; prize = o.prize ?? ""; tier1 = o.tier(0.5); tier2 = o.tier(1)
@@ -443,8 +454,11 @@ struct NightView: View {
                 Sub("It’s night. The Forsworn are secretly choosing who to poison. Everyone taps a name, so nobody can tell who the Forsworn are. Keep your screen hidden.")
                 if me.forsworn { forsworn(n) } else {
                     Para("Tap the person you suspect most. Nothing happens to them. Your tap just helps keep the Forsworn hidden.")
-                    if n?.done == true { DoneLine("moon", Text("Done. Keep your head down until dawn, when you’ll find out who was poisoned.")) }
+                    // the one the Forsworn chose for the Whisper or the Last Offer: the same screen as everyone's, with the
+                    // offer behind a tap under it (their night is done once they've tapped a name and answered)
+                    if me.offer?.slept ?? (n?.done == true) { DoneLine("moon", Text("Done. Keep your head down until dawn, when you’ll find out who was poisoned.")) }
                     else { PickGrid(list: v.alive.filter { $0.id != me.id }) { _ in session.send(["a": "sleep"]) } }
+                    if let o = me.offer { OfferCard(v: v, o: o) }
                 }
             }
         }
@@ -453,27 +467,37 @@ struct NightView: View {
     @ViewBuilder private func forsworn(_ n: Night?) -> some View {
         let kills = n?.kills ?? 1
         let votes = tally
-        if me.split { Banner(.plain, "The Forsworn don’t agree yet. The night waits until you all choose the same. If the clock runs out first, whoever was chosen most is poisoned.") }
-        Card(.hot) {
-            Para(Text(kills > 1 ? "Choose \(kills) people to poison tonight. Every Forsworn must choose the same \(kills)." : "Choose who to poison tonight. Every Forsworn must choose the same person.")
-                 + (me.sanct.isEmpty ? Text("") : Text(" ") + b(Words.andList(me.sanct)) + Text(me.sanct.count > 1 ? " hold Sanctuary, so they can’t be poisoned tonight." : " holds Sanctuary, so they can’t be poisoned tonight.")))
-            ForEach(me.picks.filter { $0.name != me.name }, id: \.name) { p in
-                Small(p.name + ": " + (p.picks.isEmpty ? "not chosen yet" : Words.andList(p.picks)))
-            }
-            Small("\(me.mine.count) of \(kills) chosen")
-        }
-        PickGrid(list: me.targets.map { v.player($0) }, on: { me.mine.contains($0.id) }, badge: { p in
-            AnyView(HStack(spacing: 6) {
-                // how many of the Forsworn chose them, as a small badge
-                if let c = votes[p.name] {
-                    Text("\(c)").font(Theme.ui(13, .bold, fixed: true)).foregroundStyle(Theme.ink).monospacedDigit()
-                        .padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(Color(hex: 0xF3B7C4)))
-                        .accessibilityLabel("chosen by \(c)")
+        let rc = me.recruit // tonight is a Whisper or the Last Offer
+        if let rc, let target = rc.target {
+            // the offer is on its way, and the choice can't change now (the names stay, so the phone looks as on any night)
+            OfferSent(v: v, rc: rc, target: target)
+            PickGrid(list: me.targets.map { v.player($0) }, on: { me.mine.contains($0.id) }) { _ in }
+        } else {
+            if me.split { Banner(.plain, "The Forsworn don’t agree yet. The night waits until you all choose the same. " + (rc == nil ? "If the clock runs out first, whoever was chosen most is poisoned." : rc?.whisper == true ? "If the clock runs out first, nobody is asked tonight." : "If the clock runs out first, whoever was chosen most is poisoned, with no chance to answer.")) }
+            Card(.hot) {
+                if let rc { Para(recruitAsk(rc)) }
+                else {
+                    Para(Text(kills > 1 ? "Choose \(kills) people to poison tonight. Every Forsworn must choose the same \(kills)." : "Choose who to poison tonight. Every Forsworn must choose the same person.")
+                         + (me.sanct.isEmpty ? Text("") : Text(" ") + b(Words.andList(me.sanct)) + Text(me.sanct.count > 1 ? " hold Sanctuary, so they can’t be poisoned tonight." : " holds Sanctuary, so they can’t be poisoned tonight.")))
                 }
-                if me.sanct.contains(p.name) { Text("Sanctuary").font(Theme.ui(14, .medium)).foregroundStyle(Theme.loyalSoft) }
-            })
-        }) { p in session.act("pick", p.id) }
-        if me.mine.count >= kills { Small(me.split ? "Change your choice to match theirs, or persuade them to change." : "Chosen. You can change it until the night ends.").padding(.top, 10) }
+                ForEach(me.picks.filter { $0.name != me.name }, id: \.name) { p in
+                    Small(p.name + ": " + (p.picks.isEmpty ? "not chosen yet" : Words.andList(p.picks)))
+                }
+                Small("\(me.mine.count) of \(kills) chosen")
+            }
+            PickGrid(list: me.targets.map { v.player($0) }, on: { me.mine.contains($0.id) }, badge: { p in
+                AnyView(HStack(spacing: 6) {
+                    // how many of the Forsworn chose them, as a small badge
+                    if let c = votes[p.name] {
+                        Text("\(c)").font(Theme.ui(13, .bold, fixed: true)).foregroundStyle(Theme.ink).monospacedDigit()
+                            .padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(Color(hex: 0xF3B7C4)))
+                            .accessibilityLabel("chosen by \(c)")
+                    }
+                    if me.sanct.contains(p.name) { Text("Sanctuary").font(Theme.ui(14, .medium)).foregroundStyle(Theme.loyalSoft) }
+                })
+            }) { p in session.act("pick", p.id) }
+            if me.mine.count >= kills { Small(me.split ? "Change your choice to match theirs, or persuade them to change." : rc != nil ? "Chosen. You can still change it until all the Forsworn agree. Then the offer goes to their phone." : "Chosen. You can change it until the night ends.").padding(.top, 10) }
+        }
         if let c = me.chat {
             More("Talk to the Forsworn" + (c.isEmpty ? "" : " · \(c.count)"), open: !c.isEmpty) { ForswornChat(me: me) }
         }
@@ -481,12 +505,95 @@ struct NightView: View {
 }
 
 extension NightView {
+    // the Forsworn's task on a recruiting night (recruitAsk): the Whisper, or the Last Offer after a refusal
+    func recruitAsk(_ rc: Recruit) -> Text {
+        if rc.whisper {
+            return Text("Tonight there’s no poison. Instead, it’s a Whisper. Choose one of the Loyal to invite onto your side. All the Forsworn must choose the same person. Their phone asks them in secret. If they accept, they become Forsworn. If they refuse, they stay Loyal, and you’ll know they said no.")
+        }
+        return Text("Tonight is the Last Offer. Choose one of the Loyal. They must join you, or be poisoned. All the Forsworn must choose the same person. Their phone asks them in secret. If they refuse, or don’t answer in time, they’re poisoned at dawn.")
+            + (me.sanct.isEmpty ? Text("") : Text(" ") + b(Words.andList(me.sanct)) + Text(me.sanct.count > 1 ? " have Sanctuary. If they refuse, it still protects them." : " has Sanctuary. If they refuse, it still protects them."))
+    }
     // how many Forsworn chose each name tonight
     var tally: [String: Int] {
         var c: [String: Int] = [:]
         for p in me.picks { for n in p.picks { c[n, default: 0] += 1 } }
         return c
     }
+}
+
+// what the Forsworn see once their offer has gone, and the answer when it comes (offerSent)
+struct OfferSent: View {
+    let v: Snapshot
+    let rc: Recruit
+    let target: String
+    var body: some View {
+        Card(.hot) {
+            Para(Text("Your " + (rc.whisper ? "Whisper" : "Last Offer") + " has gone to ") + b(target) + Text("’s phone."))
+            Para(said)
+            Clock(end: v.night?.end).padding(.bottom, 12)
+        }
+    }
+    private var said: Text {
+        guard let a = rc.answer else {
+            return Text("Waiting for their answer… If they don’t answer before the clock runs out, that counts as no." + (rc.whisper ? "" : " Then the poison reaches them at dawn."))
+        }
+        if a == "accept" { return b(target) + Text(" accepted. They’re Forsworn from dawn, and they’ll see who you are.") }
+        if rc.whisper { return b(target) + Text(" refused. They stay Loyal, and they know the Forsworn wanted them. On a later night, you’ll make a Last Offer: someone must join you, or be poisoned.") }
+        return b(target) + Text(" refused. The poison reaches them at dawn, unless Sanctuary protects them.")
+    }
+}
+
+// the chosen player's offer (offerCard): behind a tap, like the role, so a glance at their phone shows an ordinary night
+struct OfferCard: View {
+    let v: Snapshot
+    let o: NightOffer
+    @Environment(Session.self) private var session
+    var body: some View {
+        let k = "o\(v.round)"
+        VStack(alignment: .leading, spacing: 0) {
+            if session.offerOpen != k {
+                Button { session.offerOpen = k } label: {
+                    VStack(spacing: 0) {
+                        Eyebrow("the night")
+                        H2("Hold your phone close")
+                        Sub("There’s something for you. Tap here when nobody else can see your screen.")
+                    }
+                    .multilineTextAlignment(.center)
+                    .padding(20)
+                    .frame(maxWidth: .infinity, minHeight: 180)
+                    .background(Stripes())
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.edge2, lineWidth: 1))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else if let a = o.answer {
+                Card(.hot) {
+                    Para(a == "accept" ? "You’ve joined the Forsworn. Keep your head down. At dawn, tap Your role to see who the others are."
+                         : o.whisper ? "You refused. You stay Loyal. The Forsworn will know you said no."
+                         : o.sanct ? "You refused. You hold Sanctuary tonight, so it protects you from the poison."
+                         : "You refused. You stay Loyal, and the poison will reach you at dawn.")
+                    hide
+                }
+            } else {
+                Card(.hot) {
+                    Eyebrow(o.whisper ? "a whisper" : "the last offer")
+                    Para(o.whisper
+                         ? "The Forsworn want you on their side. If you accept, you’re Forsworn from now on, and you win only if a Forsworn survives. If you refuse, you stay Loyal, and they’ll know you said no."
+                         : "The Forsworn have chosen you. Join them, or be poisoned tonight. If you accept, you’re Forsworn from now on, and you win only if a Forsworn survives. If you refuse, you’re poisoned at dawn as one of the Loyal." + (o.sanct ? " You hold Sanctuary tonight, so if you refuse, it protects you." : ""))
+                    Small("If you don’t answer before the clock runs out, that counts as no.")
+                    Clock(end: o.end).padding(.top, 4).padding(.bottom, 12)
+                    Columns(2) {
+                        Button("Accept") { session.confirm("Join the Forsworn? You can’t change your mind.", yes: "Join") { session.act("offer", "accept") } }.btn(.blood, .big)
+                        Button("Refuse") { session.confirm("Refuse the Forsworn? You can’t change your mind.", yes: "Refuse") { session.act("offer", "refuse") } }.btn(.verd, .big)
+                    }
+                    hide
+                }
+            }
+        }
+        .padding(.top, 14)
+    }
+    private var hide: some View { Button("Hide this") { session.offerOpen = "" }.btn(.ghost, .sm, fit: true).padding(.top, 10) }
 }
 
 struct DawnView: View {
@@ -517,7 +624,7 @@ struct DawnView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Eyebrow("dawn")
                     H1(d.victims.isEmpty ? "Nobody was poisoned" : Words.andList(d.victims.map(Words.nb)) + (d.victims.count > 1 ? " were" : " was") + " poisoned")
-                    if d.victims.isEmpty { Sub(d.saved > 0 ? "Sanctuary held. The Forsworn chose " + (d.saved > 1 ? "people who were" : "someone who was") + " protected, so nobody was poisoned." : "The night passed quietly.") }
+                    if d.victims.isEmpty { Sub(d.unsure ? "Nobody was poisoned last night. Sanctuary may have protected the one the Forsworn chose. Or something else happened in the dark." : d.saved > 0 ? "Sanctuary held. The Forsworn chose " + (d.saved > 1 ? "people who were" : "someone who was") + " protected, so nobody was poisoned." : "The night passed quietly.") }
                     else if let last = d.lastEnd { HStack(spacing: 6) { Sub("Poisoned in the night. Time for last words:"); Clock(end: last).padding(.bottom, 12) } }
                     else { Sub("They were poisoned in the night.") }
                     if d.victims.contains(me.name) { Banner(.ghost, icon: "ghost", "You were poisoned, so you’re a Ghost now. Please stay and watch.") }
@@ -653,7 +760,8 @@ struct EndView: View {
                     ForEach(v.players.sorted { ($0.forsworn ? 0 : 1) < ($1.forsworn ? 0 : 1) }) { p in
                         HStack(spacing: 10) {
                             Seal(p).frame(width: 30, height: 30)
-                            (Text(p.name).foregroundColor(p.forsworn ? Color(hex: 0xF3C5D3) : Theme.tallow) + Text(p.alive ? "" : " out").font(Theme.ui(14)).foregroundColor(Theme.mist))
+                            (Text(p.name).foregroundColor(p.forsworn ? Color(hex: 0xF3C5D3) : Theme.tallow) + Text(p.alive ? "" : " out").font(Theme.ui(14)).foregroundColor(Theme.mist)
+                             + Text(p.joined.map { " joined the Forsworn on night \($0)" } ?? "").font(Theme.ui(14)).italic().foregroundColor(Theme.mist))
                                 .font(Theme.ui(18)).frame(maxWidth: .infinity, alignment: .leading)
                             Text(p.forsworn ? "Forsworn" : "Loyal").font(Theme.sc(15)).tracking(0.45).foregroundStyle(p.forsworn ? Theme.blood2 : Theme.loyalSoft)
                         }
@@ -777,6 +885,20 @@ struct ForswornChat: View {
     }
 }
 
+extension RoleView {
+    // one of the Forsworn's offers, for Your role: "Night 2: a Whisper to Ryan, who refused."
+    // a fellow Forsworn: "Ryan (joined on night 2)", "Tom (out)"
+    static func ally(_ a: Ally) -> String {
+        let joined: String = a.joined.map { " (joined on night \($0))" } ?? ""
+        return a.name + joined + (a.alive ? "" : " (out)")
+    }
+    static func line(_ x: PastOffer) -> String {
+        let what: String = x.mode == "convert" ? "a Whisper" : "the Last Offer"
+        let how: String = x.answer == "accept" ? "joined the Forsworn" : x.answer == "refuse" ? "refused" : "didn’t answer"
+        return "Night \(x.round): \(what) to \(x.name), who \(how)."
+    }
+}
+
 // Your role, the same button on every phone: inside, the role, and for the Forsworn their allies and their chat, so a
 // glance at a phone gives nothing away
 struct RoleView: View {
@@ -811,8 +933,13 @@ struct RoleView: View {
                     H1(f ? "Forsworn" : "Loyal", color: f ? Theme.blood2 : Theme.loyal)
                     if f {
                         Sub("You are one of the secret traitors. Keep pretending to be Loyal.")
-                        if let allies = me.allies, !allies.isEmpty { Para(Text("Your fellow Forsworn: ") + b(allies.map { $0.name + ($0.alive ? "" : " (out)") }.joined(separator: ", "))) }
+                        if let allies = me.allies, !allies.isEmpty { Para(Text("Your fellow Forsworn: ") + b(allies.map(RoleView.ally).joined(separator: ", "))) }
                         else { Para("You are the only Forsworn. Trust nobody.") }
+                        if let j = me.joined { Small("You joined the Forsworn on night \(j). You win only if a Forsworn survives.", center: true).padding(.bottom, 8) }
+                        // recruiting: each offer the Forsworn have made, and how it went
+                        ForEach(Array(me.offers.enumerated()), id: \.offset) { _, x in
+                            Small(RoleView.line(x), center: true).padding(.bottom, 4)
+                        }
                     } else { Sub("You are true to the table. Find the Forsworn, the secret traitors.") }
                 }
                 .padding(.horizontal, 18)

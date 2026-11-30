@@ -13,7 +13,7 @@ extension Snapshot {
         if let it, let t, it.stage == "prep", it.k == "truths", it.teller == me.id { return "turn\(t.i)" }
         if let it, let t, it.stage == "open", it.k == "actor", it.actor == me.id { return "turn\(t.i)" }
         if phase == "vote", let v = vote { return "vote\(round)" + (v.second ? "b" : "") + (v.tie ? "t" : "") }
-        if phase == "night" { return "night\(round)" }
+        if phase == "night" { return "night\(round)" + (me.offer != nil ? "o" : "") } // (and once more when an offer reaches this phone)
         if phase == "trust" { return "trust\(round)" }
         if phase == "honour" && me.forsworn { return "honour" }
         return ""

@@ -41,6 +41,7 @@ final class Session {
     var practice = false        // a practice game being set up: one person and the bots
     @ObservationIgnored var useSavedName = false // join or set up with the name saved on this phone (typed on the start screen), not ask for it
     var rolePeek = false        // the role card is showing (the veil was tapped)
+    var offerOpen = ""          // recruiting: the night ("o" and the round) whose offer this player has opened (offerOpen in modern-ui.js)
     var background = false      // the app is in the background: poll slowly
     private(set) var freshKey = "" // the screen's key: a new one fades the screen in
     private(set) var token: String?
@@ -346,7 +347,9 @@ final class Session {
     func create(name: String, bots: Int? = nil) async {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return say("Type your name.", error: true) }
         say("Opening…")
-        var body: [String: Any] = ["name": name, "pass": pass ?? ""]
+        // recruit: this app shows the Whisper and the Last Offer, so its games may have them (the server leaves them out
+        // of an app's Table unless it's asked)
+        var body: [String: Any] = ["name": name, "pass": pass ?? "", "recruit": true]
         if let bots { body["test"] = true; body["bots"] = bots }
         do {
             let r = try await API.room(room, "m/create", body: body)
@@ -439,7 +442,9 @@ final class Session {
         let phase = v.phase
         Task {
             try? await Task.sleep(for: .seconds(phase == "end" ? 8 : 1.5))
-            if view?.phase == phase && view?.paused == nil { Ads.shared.interstitial(room: room, limits: limits, placement: phase == "end" ? "P3" : phase == "talk" ? "P2" : "P7") }
+            // (not over an offer that reached this phone meanwhile, still unanswered)
+            let offered = view?.me?.offer.map { $0.answer == nil } ?? false
+            if view?.phase == phase && view?.paused == nil && !offered { Ads.shared.interstitial(room: room, limits: limits, placement: phase == "end" ? "P3" : phase == "talk" ? "P2" : "P7") }
         }
     }
 
