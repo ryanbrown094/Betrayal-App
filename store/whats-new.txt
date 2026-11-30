@@ -1,1 +1,7 @@
 Most Likely To, the opening icebreaker, now shows who the table picked most, and makes clear it's just a warm-up that doesn't change the Purse. And while the game is paused, everyone can still open their role, so the Forsworn can keep talking.
+
+Ghosts, the players who are out, now play most Trials for a score of their own. It doesn't change the Purse, and each Trial's result names the best Ghost.
+
+The host can see when the Table closes, and gets a warning when there are less than six hours left. A host on a new phone can carry on as host with their pass.
+
+If a newer version of the app is out, your phone asks you to update before the game starts, so your game matches everyone else's.

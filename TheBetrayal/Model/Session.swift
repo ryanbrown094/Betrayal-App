@@ -36,12 +36,19 @@ final class Session {
     private(set) var busy = false
     private(set) var classic = false
     var pass: String?           // the booking code, for the host setting the Table up
+    var returning = false       // the host back on a new phone: the booking code takes back their seat (the server's m/create)
+    @ObservationIgnored private var triedBack = false
     var practice = false        // a practice game being set up: one person and the bots
     @ObservationIgnored var useSavedName = false // join or set up with the name saved on this phone (typed on the start screen), not ask for it
     var rolePeek = false        // the role card is showing (the veil was tapped)
     var background = false      // the app is in the background: poll slowly
     private(set) var freshKey = "" // the screen's key: a new one fades the screen in
     private(set) var token: String?
+    // when the Table closes (the room's expires, the server's milliseconds). Before the host starts the game it's
+    // waiting: it then closes `hours` after the start, and expires is only how long it waits for that.
+    private(set) var closes: Double?
+    private(set) var waiting = false
+    private(set) var hours: Double = 48
 
     @ObservationIgnored private var off: Double = 0 // the server's clock minus this phone's, in milliseconds
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -59,6 +66,14 @@ final class Session {
     @ObservationIgnored private var hostAt: Double = 0
     @ObservationIgnored private var nudged = false
     @ObservationIgnored private var tapAt: Double = 0
+    // the screen's fingerprint, as the last full reply gave it (the poll's &t=), and the game's version it stands for,
+    // which a "nothing new" reply moves on
+    @ObservationIgnored private var tag = ""
+    @ObservationIgnored private var ver = 0
+    // when this phone last saw something change or its player tapped (this phone's own clock): after two quiet minutes
+    // with nothing owed, it polls more slowly and lets the screen sleep
+    @ObservationIgnored private var stirred = Date().timeIntervalSince1970 * 1000
+    @ObservationIgnored private var awake = false
 
     var isTV: Bool { screen == .tv }
 
@@ -84,7 +99,10 @@ final class Session {
     func start() {
         guard !demo else { return }
         Trail.shared.open(room, tv: isTV)
-        if useSavedName, token == nil, let name = UserDefaults.standard.string(forKey: "bt-name"), !name.isEmpty {
+        if returning, token == nil, !triedBack {
+            triedBack = true
+            Task { await comeBack() }
+        } else if useSavedName, token == nil, let name = UserDefaults.standard.string(forKey: "bt-name"), !name.isEmpty {
             useSavedName = false
             if screen == .join { Task { await join(name: name) } }
             else if screen == .create(test: false) { Task { await create(name: name) } }
@@ -94,10 +112,15 @@ final class Session {
                 while !Task.isCancelled {
                     guard let self else { return }
                     await self.poll()
-                    let it = self.view?.trial?.item
-                    let fast = it?.k == "snap" && it?.stage == "open"
-                    let wait = fast ? 0.35 : self.background ? 4 : 1.2
-                    try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                    // in short steps, so a tap or a return to the screen cuts a slow wait short
+                    var slept = 0.0
+                    while !Task.isCancelled {
+                        let wait = self.pollWait()
+                        if slept >= wait { break }
+                        let step = min(wait - slept, 1.2)
+                        try? await Task.sleep(nanoseconds: UInt64(step * 1_000_000_000))
+                        slept += step
+                    }
                 }
             }
         }
@@ -114,7 +137,56 @@ final class Session {
     func stop() {
         loop?.cancel(); loop = nil
         beat?.cancel(); beat = nil
+        awake = false // (the Table's screen lets it sleep as it goes)
         if !demo { Trail.shared.flush(room) }
+    }
+
+    // how long until the next poll: fast in Snap, slower in the background, and through a long quiet wait (two minutes
+    // with nothing new and nothing owed) every 5 seconds, then after ten minutes every 15. The TV never slows.
+    private func pollWait() -> Double {
+        let it = view?.trial?.item
+        if it?.k == "snap" && it?.stage == "open" { return 0.35 }
+        var wait = 1.2
+        if !isTV, view != nil, !wanted {
+            let quiet = Date().timeIntervalSince1970 * 1000 - stirred
+            if quiet > 600_000 { wait = 15 } else if quiet > 120_000 { wait = 5 }
+        }
+        return background ? max(wait, 4) : wait
+    }
+
+    // something changed, or the player tapped or came back to the app: polling at full speed again
+    func stir() { stirred = Date().timeIntervalSince1970 * 1000 }
+
+    // whether this player is wanted now: something they owe (an answer, a vote, their role to see, their turn, a Ghost's
+    // question), a clock running on their screen, or a change in the last two minutes. The screen stays awake only then.
+    // (Not a step waiting on the host's tap, nor a Trial's introduction: either can wait all night.)
+    var wanted: Bool {
+        guard let v = view, let me = v.me, !me.left else { return false }
+        let need = v.needsMe
+        if (!need.isEmpty && !need.hasPrefix("trial")) || v.owedEnd != nil { return true }
+        if let it = v.trial?.item, it.ghostPlay, it.stage == "open", it.mine == nil { return true }
+        if v.paused == nil, let end = v.mainClock(tv: false), end > now() { return true }
+        return Date().timeIntervalSince1970 * 1000 - stirred < 120_000
+    }
+
+    // ---- when the Table closes, for the host
+    private var closeTime: String? {
+        guard let c = closes else { return nil }
+        let d = Date(timeIntervalSince1970: c / 1000)
+        return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + " at " + d.formatted(date: .omitted, time: .shortened)
+    }
+    var closing: String? {
+        if waiting { return "Once you start the game, this Table stays open for " + Words.plural(max(1, Int(hours.rounded())), "hour") + ". Then it closes, and nobody can play on it." }
+        guard let t = closeTime else { return nil }
+        return "This Table stays open until " + t + ". Then it closes, and nobody can play on it."
+    }
+    // under six hours left
+    var closingSoon: String? {
+        guard !waiting, let c = closes, let t = closeTime else { return nil }
+        let left = c - now()
+        guard left > 0, left < 6 * 3_600_000 else { return nil }
+        let h = Int(left / 3_600_000)
+        return (h >= 1 ? "This Table closes in about " + Words.plural(h, "hour") : "This Table closes in less than an hour") + ", at " + t + ". Finish the game before then. After that, nobody can play on it."
     }
 
     // a Debug build's recorded moment (tools/fixtures.mjs), shown without a server
@@ -139,7 +211,7 @@ final class Session {
                 if let t = r.json["tok"].string { setToken(t); UserDefaults.standard.removeObject(forKey: Session.reqKey(room)); screen = .play }
                 else if r.json["gone"].bool == true { UserDefaults.standard.removeObject(forKey: Session.reqKey(room)); screen = .join; say(r.error ?? "The host didn’t let you back in.", error: true) }
             } else {
-                let q = "m?v=" + (view.map { String($0.ver) } ?? "") + "&me=" + (view?.me?.id ?? "")
+                let q = "m?v=" + (view != nil ? String(ver) : "") + "&me=" + (view?.me?.id ?? "") + (view != nil && !tag.isEmpty ? "&t=" + tag : "")
                 let r = try await API.room(room, q, token: isTV ? nil : token)
                 if r.json["none"].bool == true {
                     classic = r.json["classic"].bool == true
@@ -169,10 +241,19 @@ final class Session {
                 clearToken(); view = nil; screen = .join
                 return say("You’re no longer at this Table. Type your name to join it again.", error: true)
             }
-            view = v; off = v.now - local; changed()
+            stir() // (a full view comes only when something this phone sees has changed: otherwise the tag says "nothing new")
+            view = v; off = v.now - local; ver = v.ver; tag = j["tag"].string ?? ""; changed()
             if v.phase == "end", v.me != nil, !demo, !isTV { Review.finished(room) } // the rating prompt waits for this
         }
+        else if j["same"].bool == true, let n = j["ver"].int { ver = max(ver, n) } // nothing new for this phone, though the game moved on
         if let t = Tier(j["room"]["tier"]), t != tier { tier = t }
+        let rm = j["room"]
+        if !rm.isNull && !isTV {
+            let e = rm["expires"].double, w = rm["waiting"].bool == true, h = rm["hours"].double ?? 48
+            if w != waiting { waiting = w }
+            if h != hours { hours = h }
+            if e != closes { closes = e; if let e, token != nil, !demo { Recent.remember(room, until: e / 1000) } } // Back to the game, until it closes
+        }
         if tier.tier == "free", tier.ads?.enabled == true, !isTV, !demo { Ads.shared.prepare() }
         hostGone = j["hostGone"].bool == true && !isTV && !demo
         if !isTV && !demo { away = j["away"].strings } // with every reply, "nothing new" included
@@ -181,24 +262,42 @@ final class Session {
         if !j["peek"].isNull { peekList = j["peek"].array.map { Peek(name: $0["name"].string ?? "?", role: $0["role"].string, alive: $0["alive"].bool ?? false) } }
     }
 
+    // a tap: dropped while another action is on its way, so a double tap isn't sent twice
     func send(_ a: [String: Any]) {
         guard !busy, !demo else { return }
         busy = true
-        tapAt = now()
+        Task { await deliver(a) }
+    }
+
+    // something typed (the Forsworn's chat, an answer, last words): it waits for an action already on its way rather than
+    // being dropped, and says whether it went, so the words can stay in their field until they have
+    @discardableResult
+    func post(_ a: [String: Any]) async -> Bool {
+        guard !demo else { return false }
+        var waited = 0
+        while busy && waited < 100 { try? await Task.sleep(nanoseconds: 100_000_000); waited += 1 }
+        guard !busy else { say("That didn’t send. Try again.", error: true); return false }
+        busy = true
+        return await deliver(a)
+    }
+
+    // (busy is set by the caller)
+    @discardableResult
+    private func deliver(_ a: [String: Any]) async -> Bool {
+        defer { busy = false }
+        tapAt = now(); stir()
         Trail.shared.log(room, "act", a["a"] as? String ?? "?") // the action's name, never what was typed
-        Task {
-            defer { busy = false }
-            do {
-                let r = try await API.room(room, "m/act", body: a, token: token)
-                if r.json["lost"].bool == true {
-                    clearToken(); screen = .join
-                    say("This phone lost its place. Type your name to ask the host to let you back in.", error: true)
-                } else {
-                    take(r.json)
-                    if let e = r.error { say(e, error: true) }
-                }
-            } catch { say("Can’t reach the game. Check you’re online.", error: true) }
-        }
+        do {
+            let r = try await API.room(room, "m/act", body: a, token: token)
+            if r.json["lost"].bool == true {
+                clearToken(); screen = .join
+                say("This phone lost its place. Type your name to ask the host to let you back in.", error: true)
+                return false
+            }
+            take(r.json)
+            if let e = r.error { say(e, error: true); return false }
+            return r.ok
+        } catch { say("Can’t reach the game. Check you’re online.", error: true); return false }
     }
 
     // the host uses a pass on this free game (the server's m/upgrade): no ads for anyone, and every Trial from the next
@@ -252,6 +351,10 @@ final class Session {
         do {
             let r = try await API.room(room, "m/create", body: body)
             if let t = r.json["tok"].string { setToken(t); take(r.json); screen = .play; toast = nil; start(); return }
+            // the host coming back, while their old phone is still in the game: they close it there and try again
+            if r.json["busy"].bool == true && token == nil {
+                return say("Your game is still open on another phone. Close the app on that phone, wait half a minute, then tap Carry on as host again.", error: true)
+            }
             if r.json["mode"].string == "modern" {
                 screen = token != nil ? .play : .join
                 if token == nil { say(r.error ?? "This Table is already set up. Join it with your name.", error: true) } else { start() }
@@ -259,6 +362,13 @@ final class Session {
             }
             say(r.error ?? "That didn’t work.", error: true)
         } catch { say("Can’t reach the server. Check you’re online.", error: true) }
+    }
+
+    // the host on a new phone, with the booking code and no place saved: the server gives back the booker's own seat once
+    // the old phone has been quiet for 20 seconds (m/create). The name is only asked for if there's none on this phone.
+    func comeBack() async {
+        let saved = UserDefaults.standard.string(forKey: "bt-name") ?? ""
+        await create(name: saved.trimmingCharacters(in: .whitespaces).isEmpty ? "Host" : saved)
     }
 
     func say(_ text: String, error: Bool = false) {
@@ -280,7 +390,7 @@ final class Session {
     private func setToken(_ t: String) {
         token = t
         UserDefaults.standard.set(t, forKey: Session.tokKey(room))
-        Recent.remember(room)
+        Recent.remember(room, until: closes.map { $0 / 1000 })
     }
 
     private func clearToken() {
@@ -366,6 +476,9 @@ final class Session {
     }
 
     private func heartbeat() {
+        // a player's screen stays awake only while they're wanted, or while it gives a TV its picture (AirPlay or a
+        // cable, which a locked phone would stop); the TV's always does (TableView)
+        if !isTV && !demo, (wanted || AppModel.shared.externalConnected) != awake { awake.toggle(); Feedback.keepAwake(awake) }
         guard let v = view else { return }
         if !isTV && !demo { nudgeHost(v) }
         if !isTV, let e = v.owedEnd {
@@ -380,18 +493,21 @@ final class Session {
     }
 }
 
-// The Tables this phone has played lately, so the start screen can offer "Back to the game" (48 hours, as a Table lasts)
+// The Table this phone played last, so the start screen can offer "Back to the game" until it closes (the room's
+// expires, kept fresh each time the Table is reached; 48 hours from the first join if it was never heard)
 enum Recent {
-    private static let roomKey = "recent.room", atKey = "recent.at"
+    private static let roomKey = "recent.room", atKey = "recent.at", untilKey = "recent.until"
     static var room: String? {
-        let d = UserDefaults.standard
-        guard let r = d.string(forKey: roomKey), Date().timeIntervalSince1970 - d.double(forKey: atKey) < 48 * 3600,
+        let d = UserDefaults.standard, now = Date().timeIntervalSince1970, until = d.double(forKey: untilKey)
+        guard let r = d.string(forKey: roomKey), until > 0 ? now < until : now - d.double(forKey: atKey) < 48 * 3600,
               d.string(forKey: Session.tokKey(r)) != nil else { return nil }
         return r
     }
-    static func remember(_ room: String) {
+    // until: when the Table closes, in seconds since 1970
+    static func remember(_ room: String, until: Double? = nil) {
         let d = UserDefaults.standard
-        if d.string(forKey: roomKey) != room { d.set(Date().timeIntervalSince1970, forKey: atKey) }
+        if d.string(forKey: roomKey) != room { d.set(Date().timeIntervalSince1970, forKey: atKey); d.removeObject(forKey: untilKey) }
         d.set(room, forKey: roomKey)
+        if let until { d.set(until, forKey: untilKey) }
     }
 }

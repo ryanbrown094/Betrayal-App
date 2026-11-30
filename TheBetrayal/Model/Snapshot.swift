@@ -163,8 +163,10 @@ struct Trial {
     let item: Item?
     let last: ItemResult?
     let tally: [Tally] // Most Likely To's end: who the table picked most over all its prompts, most first
+    let ghostBest: GhostBest? // the result: the best Ghost (or Ghosts) in this Trial, scored among the Ghosts only
 
     struct Tally { let id: String; let n: Int }
+    struct GhostBest { let ids: [String]; let pts: Int }
 
     init(_ j: JSON) {
         key = j["key"].string ?? ""
@@ -186,6 +188,8 @@ struct Trial {
         item = j["item"].isNull ? nil : Item(j["item"])
         last = j["last"].isNull ? nil : ItemResult(j["last"])
         tally = j["tally"].array.compactMap { e in e[0].string.flatMap { id in e[1].int.map { Tally(id: id, n: $0) } } }
+        let gb = j["ghostBest"]
+        ghostBest = gb.isNull || gb["ids"].strings.isEmpty ? nil : GhostBest(ids: gb["ids"].strings, pts: gb["pts"].int ?? 0)
     }
 }
 
@@ -224,6 +228,8 @@ struct Item {
     let lie: Int?
     let vs: String?
     let wrong: [(id: String, text: String)]
+    let ghostPlay: Bool // a Ghost's phone: this question is theirs to answer, for the Ghosts' own score (mine, myTaps are theirs)
+    let gpts: Int       // a Ghost's points for it, once it's revealed
 
     init(_ j: JSON) {
         raw = j
@@ -259,6 +265,8 @@ struct Item {
         lie = j["lie"].int
         vs = j["vs"].string
         wrong = j["wrong"].array.compactMap { p in p[0].string.map { (id: $0, text: p[1].text ?? "") } }
+        ghostPlay = j["ghostPlay"].bool == true
+        gpts = j["gpts"].int ?? 0
     }
 
     var isOpenish: Bool { ["open", "study", "prep", "blank"].contains(stage) }
@@ -471,6 +479,7 @@ struct Me {
     let gave: String?
     let canSkip: Bool
     let rated: Int // the end: this player's rating of the game, 1 to 5, or 0 before they've given one
+    let ghostPts: Int? // a Ghost's score so far in the Ghosts' Trials (only a Ghost's phone is sent it)
 
     init(_ j: JSON) {
         id = j["id"].string ?? ""
@@ -501,6 +510,7 @@ struct Me {
         gave = j["gave"].string
         canSkip = j["canSkip"].bool ?? false
         rated = j["rated"].int ?? 0
+        ghostPts = j["ghostPts"].int
     }
     var forsworn: Bool { role == "f" }
 }

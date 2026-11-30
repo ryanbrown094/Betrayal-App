@@ -53,6 +53,7 @@ final class AppModel {
         case .play: s = Session(room: t.room)
         case .named: s = Session(room: t.room); s.useSavedName = true
         case .create: s = Session(room: t.room, screen: .create(test: false), pass: t.pass); s.useSavedName = true
+        case .back: s = Session(room: t.room, screen: .create(test: false), pass: t.pass); s.returning = true
         case .bots: s = Session(room: t.room, screen: .create(test: true), pass: t.pass)
         case .practice: s = Session(room: t.room, screen: .create(test: true)); s.practice = true
         case .tv: s = Session(room: t.room, screen: .tv)

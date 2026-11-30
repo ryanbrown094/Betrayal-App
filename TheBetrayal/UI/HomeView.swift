@@ -2,9 +2,9 @@ import SwiftUI
 import StoreKit
 
 // What the start screen opens: a Table, and how (as a player, as a player joining with the name saved on this phone,
-// as the host setting it up, or as the TV)
+// as the host setting it up, as the host back on a new phone, or as the TV)
 struct Target: Hashable {
-    enum Start: Hashable { case play, named, create, bots, practice, tv }
+    enum Start: Hashable { case play, named, create, back, bots, practice, tv }
     let room: String
     var start: Start = .play
     var pass: String? = nil
@@ -100,6 +100,7 @@ struct HomeView: View {
         .onChange(of: path) { _, now in if now.isEmpty { recent = Recent.room } }
         .onAppear {
             shop.start(); follow(model.link); Task { await shop.refresh() }
+            Updates.shared.check()
             Ads.shared.checkChoices()
             #if DEBUG
             if let r = Demo.screen, path.isEmpty { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { show(r) } } // beside the sidebar when wide
@@ -145,6 +146,7 @@ struct HomeView: View {
                 ScrollView {
                     Column {
                         header(crest: g.size.height >= 700)
+                        UpdateCard()
                         if let recent { tonight(recent) }
                         VStack(spacing: 12) {
                             Button("Join a game") { show(.join) }.btn(.fill, .big)
@@ -181,6 +183,7 @@ struct HomeView: View {
                         Text("The Betrayal").font(Theme.disp(34)).foregroundStyle(Theme.brass2)
                     }
                     .padding(.bottom, 18)
+                    UpdateCard()
                     if let recent { tonight(recent) }
                     VStack(spacing: 4) {
                         side("handshake", "Join a game", on: pane == .join) { show(.join) }
@@ -359,7 +362,7 @@ struct HomeView: View {
     private var hostScreen: some View {
         VStack(alignment: .leading, spacing: 0) {
             H1("Host a game")
-            Sub("This starts a new game, called a Table. You play too, with a secret role like everyone else. Your phone also has the buttons that move the game on. Everyone else joins on their own phone with the Table code. You need at least 8 players, and 8 to 16 is best. The Table stays open for 48 hours.")
+            Sub("This starts a new game, called a Table. You play too, with a secret role like everyone else. Your phone also has the buttons that move the game on. Everyone else joins on their own phone with the Table code. You need at least 8 players, and 8 to 16 is best. Once you start the game, the Table stays open for 48 hours.")
             Label2("Your name")
             Field(placeholder: "As the table knows you", text: $playerName, max: 14, submit: startGame)
             Spacer().frame(height: 10)
@@ -459,10 +462,13 @@ struct HomeView: View {
         } catch { problem = error.localizedDescription }
     }
 
-    // a Table plays Modern or Classic, chosen once; the app plays Modern, so a new Table is set up as Modern
+    // a Table plays Modern or Classic, chosen once; the app plays Modern, so a new Table is set up as Modern. The host's
+    // own game with no place saved on this phone (a new phone): the pass takes back the host's seat
     private func go(room: String, pass: String?, test: Bool) async {
         switch await API.mode(of: room) {
-        case .modern: enter(Target(room: room))
+        case .modern:
+            if let pass, !test, UserDefaults.standard.string(forKey: Session.tokKey(room)) == nil { enter(Target(room: room, start: .back, pass: pass)) }
+            else { enter(Target(room: room)) }
         case .classic: problem = "This Table can’t be played in the app. Ask the host to start a new Table in the app."
         case .unset: if test, let pass { question = .test(room: room, pass: pass) } else { enter(Target(room: room, start: .create, pass: pass)) }
         }

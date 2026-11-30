@@ -245,3 +245,24 @@ struct UsePassSheet: View {
         }
     }
 }
+
+// A newer version is in the App Store (Model/Shop.swift's Updates): on the start screen and in a Table's lobby, before
+// the game starts, with Update and a way to carry on anyway
+struct UpdateCard: View {
+    @Environment(\.openURL) private var openURL
+    private var updates: Updates { Updates.shared }
+    var body: some View {
+        if updates.behind && !updates.later {
+            Card(.hot) {
+                Eyebrow("a new version")
+                H2("Update The Betrayal")
+                Sub("A new version of The Betrayal is out. Update now so your game matches everyone else’s.")
+                HStack(spacing: 10) {
+                    Button("Update") { openURL(Updates.store) }.btn(.fill, .sm)
+                    Button("Not now") { updates.later = true }.btn(.dark, .sm)
+                }
+                .padding(.bottom, 12)
+            }
+        }
+    }
+}
