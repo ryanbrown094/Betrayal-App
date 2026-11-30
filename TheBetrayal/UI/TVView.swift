@@ -159,7 +159,8 @@ struct TVBody: View, TVType {
                     h1(d.victims.isEmpty ? "Nobody was poisoned" : Words.andList(d.victims.map(Words.nb)) + (d.victims.count > 1 ? " were" : " was") + " poisoned")
                     if let last = d.lastEnd {
                         HStack(alignment: .firstTextBaseline, spacing: u.vw * 0.6) { Text("Last words").font(Theme.ui(u.vh * 3, fixed: true)).foregroundStyle(Theme.tallow2); clock(last) }
-                    } else if d.saved > 0 { sub("Sanctuary held.") }
+                    } else if d.unsure { sub("Nobody was poisoned last night.") }
+                    else if d.saved > 0 { sub("Sanctuary held.") }
                     if d.victims.contains(where: { n in d.likely.contains { $0.name == n } }) { Epitaphs(d: d, tv: true, vh: u.vh) }
                     else { TVPeople(v: v, list: v.players, u: u) }
                 } else { h1("Heads up"); sub("Who made it through the night?") }
@@ -395,6 +396,7 @@ struct TVEnd: View, TVType {
                 .overlay(RoundedRectangle(cornerRadius: u.vh * 1.6).strokeBorder(Theme.brass2.opacity(0.3), lineWidth: 1).padding(u.vh * 0.7))
                 .padding(.top, u.vh * 3)
                 if !r.peeked.isEmpty { count("the host opened the roles in round " + r.peeked.map(String.init).joined(separator: ", ")).padding(.top, u.vh * 2) }
+                sub("How was it? Rate the game on your phone, 1 to 5.").padding(.top, u.vh * 2) // (as the web's TV asks)
             }
             .multilineTextAlignment(.leading)
             .frame(width: inner / 2.1, alignment: .leading)

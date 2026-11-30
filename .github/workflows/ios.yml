@@ -109,7 +109,7 @@ jobs:
           for i in 0 1 2 3 4; do shot "$UDID" "" "" "07-intro-$i" 3 -intro "$i"; done
           m=(); for d in lobby-host oath roles-veil roles-forsworn day-host trial-intro-forsworn quiz-open quiz-reveal-host trial-done-winner \
                    word-open change-open snap-open truths-prep-teller talk-crown vote-mine reveal-words night-forsworn-picked \
-                   dawn-revealed trust end-host day-host-tools; do m+=("demo-$d:$d"); done
+                   night-recruit night-offer night-offer-open dawn-unsure dawn-revealed trust end-host day-host-tools; do m+=("demo-$d:$d"); done
           tour "$UDID" "" "" "${m[@]}"
 
       - name: Every moment, drawn offscreen

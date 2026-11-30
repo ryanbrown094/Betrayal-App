@@ -92,6 +92,7 @@ struct Player: Identifiable, Hashable {
     let shield: Bool
     let optedIn: Bool
     let acked: Bool
+    let joined: Int? // the end: the night this player joined the Forsworn (recruiting), or nil
 
     init(_ j: JSON) {
         id = j["id"].string ?? ""
@@ -103,11 +104,12 @@ struct Player: Identifiable, Hashable {
         shield = j["shield"].bool ?? false
         optedIn = j["optedIn"].bool ?? false
         acked = j["acked"].bool ?? false
+        joined = j["joined"].int
     }
 
     init(id: String, name: String, color: String = "#ae6249", alive: Bool = true, role: String? = nil) {
         self.id = id; self.name = name; self.color = color; self.alive = alive; self.role = role
-        bot = false; shield = false; optedIn = false; acked = false
+        bot = false; shield = false; optedIn = false; acked = false; joined = nil
     }
 
     static let unknown = Player(id: "", name: "?")
@@ -126,6 +128,8 @@ struct PrizeTier { let at: Double; let what: String }
 struct Opts {
     let shield: String
     let twists: Bool
+    let recruit: Bool // the twists include recruiting (the Whisper): an app Table has it only if its app asked for it
+    let talk: String  // the talking time before each vote: "short", "normal" or "long"
     let courses: Bool
     let prize: String?
     let coins: Bool
@@ -134,6 +138,8 @@ struct Opts {
     init(_ j: JSON) {
         shield = j["shield"].string ?? "secret"
         twists = j["twists"].bool ?? true
+        recruit = j["recruit"].bool ?? false
+        talk = j["talk"].string.flatMap { ["short", "normal", "long"].contains($0) ? $0 : nil } ?? "normal"
         courses = j["courses"].bool ?? false
         prize = j["prize"].string
         coins = j["coins"].bool ?? false
@@ -376,12 +382,14 @@ struct Dawn {
     let revealed: Bool
     let victims: [String]
     let saved: Int
+    let unsure: Bool // nobody was poisoned, and the game doesn't say why (with twists on, it may have been a Whisper)
     let lastEnd: Double?
     let likely: [(name: String, q: String)]
     init(_ j: JSON) {
         revealed = j["revealed"].bool ?? false
         victims = j["victims"].strings
         saved = j["saved"].int ?? 0
+        unsure = j["unsure"].bool == true
         lastEnd = j["lastEnd"].double
         likely = j["likely"].array.compactMap { p in p[0].string.map { (name: $0, q: p[1].string ?? "") } }
     }
@@ -446,7 +454,27 @@ struct GameResult {
     var forsworn: Bool { winner == "forsworn" }
 }
 
-struct Ally { let name: String; let alive: Bool }
+struct Ally { let name: String; let alive: Bool; let joined: Int? } // joined: the night a recruit joined the Forsworn
+// recruiting: the offer on the chosen player's phone tonight (mode "convert", the Whisper, or "bargain", the Last Offer)
+struct NightOffer {
+    let mode: String
+    let end: Double?
+    let answer: String? // nil, "accept" or "refuse"
+    let slept: Bool     // they've tapped a name tonight too
+    let sanct: Bool     // a Last Offer to someone holding Sanctuary: refusing is safe
+    init(_ j: JSON) { mode = j["mode"].string ?? "convert"; end = j["end"].double; answer = j["answer"].string; slept = j["slept"].bool == true; sanct = j["sanct"].bool == true }
+    var whisper: Bool { mode == "convert" }
+}
+// a recruiting night, as the Forsworn see it: who their offer went to (once they agree), and the answer
+struct Recruit {
+    let mode: String
+    let target: String? // a name
+    let answer: String?
+    init(_ j: JSON) { mode = j["mode"].string ?? "convert"; target = j["target"].string; answer = j["answer"].string }
+    var whisper: Bool { mode == "convert" }
+}
+// each offer the Forsworn have made this game (Your role)
+struct PastOffer { let round: Int; let mode: String; let name: String; let answer: String? }
 // the Forsworn's choices tonight, by name (only the Forsworn are sent them)
 struct Picks { let name: String; let picks: [String] }
 
@@ -478,6 +506,10 @@ struct Me {
     let confess: String?
     let gave: String?
     let canSkip: Bool
+    let offer: NightOffer?   // recruiting: this player was chosen tonight (only their phone is told)
+    let recruit: Recruit?    // recruiting: tonight is a Whisper or the Last Offer (only the Forsworn are told)
+    let offers: [PastOffer]  // the Forsworn's offers so far this game
+    let joined: Int?         // a recruit: the night they joined the Forsworn
     let rated: Int // the end: this player's rating of the game, 1 to 5, or 0 before they've given one
     let ghostPts: Int? // a Ghost's score so far in the Ghosts' Trials (only a Ghost's phone is sent it)
 
@@ -491,7 +523,7 @@ struct Me {
         optIn = j["optIn"].string
         acked = j["acked"].bool ?? false
         shield = j["shield"].bool ?? false
-        allies = j["allies"].isNull ? nil : j["allies"].array.map { Ally(name: $0["name"].string ?? "", alive: $0["alive"].bool ?? false) }
+        allies = j["allies"].isNull ? nil : j["allies"].array.map { Ally(name: $0["name"].string ?? "", alive: $0["alive"].bool ?? false, joined: $0["joined"].int) }
         targets = j["targets"].strings
         picks = j["picks"].object.map { Picks(name: $0.key, picks: $0.value.strings) }.sorted { $0.name < $1.name }
         mine = j["mine"].strings
@@ -509,6 +541,10 @@ struct Me {
         confess = j["confess"].string
         gave = j["gave"].string
         canSkip = j["canSkip"].bool ?? false
+        offer = j["offer"].isNull ? nil : NightOffer(j["offer"])
+        recruit = j["recruit"].isNull ? nil : Recruit(j["recruit"])
+        offers = j["offers"].array.map { PastOffer(round: $0["round"].int ?? 0, mode: $0["mode"].string ?? "convert", name: $0["name"].string ?? "?", answer: $0["answer"].string) }
+        joined = j["joined"].int
         rated = j["rated"].int ?? 0
         ghostPts = j["ghostPts"].int
     }
