@@ -317,7 +317,8 @@ struct PlayView: View {
                         .ignoresSafeArea(.keyboard) // (behind the keyboard while it's up, not pushed up into the time)
                 }
                 // the host's tools open over the pause (its Host tools button), and close back to it
-                if v.paused != nil && !(session.tools && me.director) { PauseBox(v: v, me: me) }
+                // and a player's role (with a Forsworn's chat) opens over it from its Your role button, and closes back to it
+                if v.paused != nil && !(session.tools && me.director) && session.myRole == 0 { PauseBox(v: v, me: me) }
             }
             .modifier(WidthReader(width: $width))
             .modifier(SidesReader(sides: $sides))
@@ -864,6 +865,11 @@ struct PauseBox: View {
                     Button("Carry on") { session.act("pause", "off") }.btn(.fill, .big)
                     Spacer().frame(height: 10)
                     Button("Host tools") { session.tools = true }.btn(.ghost, .sm, fit: true)
+                }
+                // the same on every phone, so it gives nothing away: a Forsworn's chat is behind it, as at any other time
+                if !tv && !session.demo && me != nil && Controls.role(v) {
+                    Spacer().frame(height: 10)
+                    Button("Your role") { session.toggleRole() }.btn(.ghost, .sm, fit: true)
                 }
                 // requests to come back in: the host's, and, once the host's phone has gone quiet, the host's own request
                 // on everyone's (the server sends each phone only those it may answer)
