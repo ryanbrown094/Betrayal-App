@@ -789,7 +789,16 @@ struct EndView: View {
                         }
                     }
                 }
-                DirCard { Button("Play again with the same people") { session.confirm("Start a new game with the same players?", yes: "Play again") { session.act("again") } }.btn(.dark) }
+                DirCard {
+                    if r.once && !r.early {
+                        Small("This Table was for one game, and you’ve played it. To play again, book another Table.")
+                        Small("This Table closes two hours after the last tap.").padding(.top, 8)
+                    } else {
+                        if r.once { Small("You ended this game early, so it doesn’t count as your Table’s one game. You can play again with the same people.").padding(.bottom, 8) }
+                        Button("Play again with the same people") { session.confirm("Start a new game with the same players?", yes: "Play again") { session.act("again") } }.btn(.dark)
+                        Small("This Table closes two hours after the last tap, unless you play again.").padding(.top, 8)
+                    }
+                }
                 ReportLink()
             }
         }
