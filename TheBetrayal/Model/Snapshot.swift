@@ -437,6 +437,7 @@ struct GameResult {
     let awards: [Award]
     let peeked: [Int]
     let early: Bool // the host ended the game, scored as it stood
+    let once: Bool // a one-party website Table: one game played to the end, then no Play again
     init(_ j: JSON) {
         winner = j["winner"].string ?? "loyal"
         prize = j["prize"].string ?? ""
@@ -450,6 +451,7 @@ struct GameResult {
         awards = j["awards"].array.map { Award(title: $0["title"].string ?? "", id: $0["id"].string ?? "", name: $0["name"].string ?? "", why: $0["why"].string ?? "") }
         peeked = j["peeked"].array.compactMap(\.int)
         early = j["early"].bool == true
+        once = j["once"].bool == true
     }
     var forsworn: Bool { winner == "forsworn" }
 }
