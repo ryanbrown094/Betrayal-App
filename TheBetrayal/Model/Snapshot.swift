@@ -511,6 +511,7 @@ struct Me {
     let offers: [PastOffer]  // the Forsworn's offers so far this game
     let joined: Int?         // a recruit: the night they joined the Forsworn
     let rated: Int // the end: this player's rating of the game, 1 to 5, or 0 before they've given one
+    let commented: Bool // the end: this player has answered (or skipped) the question after the rating
     let ghostPts: Int? // a Ghost's score so far in the Ghosts' Trials (only a Ghost's phone is sent it)
 
     init(_ j: JSON) {
@@ -546,6 +547,7 @@ struct Me {
         offers = j["offers"].array.map { PastOffer(round: $0["round"].int ?? 0, mode: $0["mode"].string ?? "convert", name: $0["name"].string ?? "?", answer: $0["answer"].string) }
         joined = j["joined"].int
         rated = j["rated"].int ?? 0
+        commented = j["commented"].bool ?? false
         ghostPts = j["ghostPts"].int
     }
     var forsworn: Bool { role == "f" }

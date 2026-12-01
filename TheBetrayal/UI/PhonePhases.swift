@@ -796,13 +796,30 @@ struct EndView: View {
     }
 }
 
-// one tap: how the game was (the server keeps it in the game's log, for /admin)
+// one tap: how the game was (the server keeps it in the game's log, for /admin); then one question they can skip, once:
+// what they loved most (a 4 or 5) or what we should change (1 to 3), up to 280 characters, sent with the rating to the
+// people who make the game (the server's act "comment"; an empty one is a Skip), never shown to the table
 struct RateCard: View {
     let me: Me
     @Environment(Session.self) private var session
+    @State private var note = ""
+    @State private var sending = false
     var body: some View {
-        if me.rated > 0 {
+        if me.rated > 0 && me.commented {
             Small("Thanks for rating it \(me.rated) out of 5.", center: true).padding(.top, 14)
+        } else if me.rated > 0 {
+            Card(.hot) {
+                Small("Thanks for rating it \(me.rated) out of 5.").padding(.bottom, 10)
+                Label2(RateCard.question(me.rated))
+                Para("Type a line or two, up to 280 characters. Only the people who make the game will read it. You can skip this.")
+                Field(placeholder: me.rated >= 4 ? "What you loved" : "What to change", text: $note, max: 280, submit: send)
+                Spacer().frame(height: 10)
+                HStack(spacing: 10) {
+                    Button("Send", action: send).btn(.dark)
+                    Button("Skip", action: skip).btn(.ghost)
+                }
+            }
+            .padding(.top, 14)
         } else {
             Card {
                 Para("How was the game? One tap helps us make it better.")
@@ -813,6 +830,22 @@ struct RateCard: View {
             }
             .padding(.top, 14)
         }
+    }
+    static func question(_ rated: Int) -> String { rated >= 4 ? "What did you love most?" : "What should we change?" }
+    private func send() {
+        let t = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(280))
+        guard !t.isEmpty else { return session.say("Type something first, or tap Skip.", error: true) }
+        guard !sending else { return }
+        sending = true
+        Task {
+            if await session.post(["a": "comment", "v": t]) { note = "" }
+            sending = false
+        }
+    }
+    private func skip() {
+        guard !sending else { return }
+        note = ""
+        session.act("comment", "")
     }
 }
 

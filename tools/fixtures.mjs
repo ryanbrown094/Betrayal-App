@@ -204,7 +204,10 @@ snap("end-host", dir); snap("end-winner", tom); snap("end-loser", ryan);
 side(() => { P(tom).turned = 2; snap("end-joined", ryan); });
 // the end's rating: a server from before it refuses the tap, and the recording leaves the moment out (so CI's check of
 // the recording against such a server warns rather than fails)
+// (end-rated shows the question after the rating; end-noted, the thanks once it's answered: a server from before the
+// question refuses it, and that moment is left out)
 if (!(act(s, ryan, { a: "rate", v: 4 }, now, ctx) || {}).error) snap("end-rated", ryan);
+if (!(act(s, ryan, { a: "comment", v: "The night, and the vote at the end." }, now, ctx) || {}).error) snap("end-noted", ryan);
 
 process.stdout.write(JSON.stringify(out));
 process.stderr.write(Object.keys(out).length + " moments\n");
