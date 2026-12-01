@@ -58,6 +58,7 @@ check(phone("role-recruiter").me?.allies?.contains { $0.name == "Ryan" && $0.joi
 check(phone("dawn-unsure").dawn?.unsure == true && phone("dawn-unsure").dawn?.saved == 0 && phone("dawn-revealed").dawn?.unsure == false, "the unsure dawn")
 check(phone("end-joined").players.contains { $0.name == "Tom" && $0.joined == 2 } && phone("end-loser").players.allSatisfy { $0.joined == nil }, "who joined the Forsworn, at the end")
 check(phone("end-rated").me?.rated == 4 && phone("end-loser").me?.rated == 0, "the end's rating")
+check(phone("end-rated").me?.commented == false && (all["end-noted"] == nil || phone("end-noted").me?.commented == true), "the question after the rating")
 check(all["lobby-host-away"]?["away"].strings.count == 1, "a quiet phone, for the host")
 check(!phone("day-host").hostWait(at: phone("day-host").now).isEmpty && phone("day-guest").hostWait(at: phone("day-guest").now).isEmpty, "what waits on the host, and only the host")
 check(!phone("trial-intro-host").hostWait(at: phone("trial-intro-host").now).isEmpty && phone("paused-host").hostWait(at: phone("paused-host").now).isEmpty, "the host's Start, and nothing while paused")
