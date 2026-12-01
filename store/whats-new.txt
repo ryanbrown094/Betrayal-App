@@ -9,3 +9,7 @@ Ghosts, the players who are out, now play most Trials for a score of their own. 
 The host can see when the Table closes, and gets a warning when there are less than six hours left. A host on a new phone can carry on as host with their pass.
 
 If a newer version of the app is out, your phone asks you to update before the game starts, so your game matches everyone else's.
+
+After you rate a game at the end, one short question asks what you loved most, or what we should change. You can skip it.
+
+Once a game has finished, its Table now closes two hours after anyone last tapped anything, unless you play again.

@@ -90,7 +90,7 @@ up in App Store Connect (the server repo's HANDOVER §6.2a).
   in the voice of the server repo's HANDOVER §5.9 (full, short sentences, each game name explained where a player
   first meets it; the app words its own screens, and the Trials' rules come from the server). As on the website: the lobby's code, QR code and **Share the code** on every phone; the host told
   whose phone has been quiet a minute (the reply's `away`), with **Take out**; a phone that lost its place in the lobby
-  offered its own name back (`reclaim`); a one-tap rating at the end; and **Report a problem** (the host's Tools, the
+  offered its own name back (`reclaim`); a one-tap rating at the end, then one question they can skip (`RateCard` in `UI/PhonePhases.swift`: "What did you love most?" for a 4 or 5, "What should we change?" for 1 to 3, up to 280 characters, **Send** or **Skip**, sent as `m/act {a: "comment", v}`, an empty `v` for Skip; the view's `me.commented`, `Model/Snapshot.swift`, says it's done; the server repo's HANDOVER §4.5); and **Report a problem** (the host's Tools, the
   foot of the lobby and the end), sent to `/api/report` with this device's recent log. The top bar floats over the
   screen as it scrolls and the host's moves at its foot, in Liquid Glass from iOS 26 (`UI/Glass.swift`; the system's
   thin material before, a flat fill drawn offscreen); Your role is in the top bar, the same on every phone. From 540
@@ -104,7 +104,7 @@ up in App Store Connect (the server repo's HANDOVER §6.2a).
   waits for a tap still on its way, and stays in its field until it has gone); and keeps the phone's token under the
   page's own storage name (`bt-m-CODE`). A host on a new phone with the Table's pass (**Carry on** on the start screen)
   takes back their seat through `m/create` once the old phone has been quiet 20 seconds. The host sees when the Table
-  closes (`room.expires`: 48 hours after the start) in the lobby and Tools, with a warning under six hours; **Back to the
+  closes (`room.expires`: 48 hours after the start) in the lobby and Tools, with a warning under six hours (a finished game's Table closes two hours after anyone last tapped anything, unless they play again: the server's HANDOVER §4.5; every screen then says it has closed); **Back to the
   game** lasts until then.
 - **Recruiting** (the server repo's HANDOVER §5.2: the Whisper and the Last Offer, a twist): the server leaves it out of
   an app's Table unless the app asks, and this one does (`recruit: true` in `m/create`, `Model/Session.swift`). On a
